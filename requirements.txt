@@ -1,4 +1,5 @@
 torch==2.12.0
 torchvision==0.27.0
-stormlog==0.3.4
+stormlog[viz]==0.3.4
 numpy==2.4.5
+matplotlib==3.10.9

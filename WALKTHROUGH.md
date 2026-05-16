@@ -14,18 +14,31 @@ All experiments use the same base configuration:
 
 The reduced training set (10k vs 50k) keeps total wall clock under 15 minutes while still giving leaks enough steps to be clearly visible in the memory profile.
 
+### Stormlog instrumentation
+
+Every run uses the same instrumentation stack:
+
+- **Phase tracking**: Each epoch and the validation pass are wrapped in `tracker.phase()` calls. This attributes memory to specific workload stages in the exported telemetry. You can see these as `phase_enter`/`phase_exit` events in the JSON export (12 phase transitions per run: 5 epochs + 1 validation, enter + exit each).
+
+- **Alert callbacks**: An `AlertRecorder` is attached to the tracker. It captures fragmentation and large-allocation warnings in real time, suppressing console output after the first few to avoid noise. The full alert log is saved to `artifacts/{run}/alerts.json`.
+
+- **Memory timelines**: After each run, a PNG timeline plot is generated from `tracker.get_memory_timeline()` and saved to `artifacts/{run}/timeline.png`. These show the memory allocation curve over time -- flat for clean runs, rising for leaks.
+
+- **OOM flight recorder**: Enabled on all runs. If an OOM occurs, the recorder dumps the last N events to `artifacts/{run}/oom/` for post-mortem analysis.
+
 ## Baseline
 
 The clean training loop runs 5 epochs with the standard step: `zero_grad -> forward -> loss -> backward -> step`. No hooks, no logging, no autocast.
 
 ```
-Peak allocated: 686.5 MB
-Slope: 0.27 MB/s
-Val accuracy: 53.4%
-Wall clock: 80.5s
+Peak allocated: 704 MB
+Slope: 0.06 MB/s
+Val accuracy: 46.8%
+Wall clock: 164s
+Alerts: 333 (mostly fragmentation warnings, normal for MPS)
 ```
 
-This is the reference. Every fixed run should land close to this peak, and every leaky run should exceed it.
+This is the reference. Every fixed run should land close to this peak, and every leaky run should exceed it. The baseline alert count is high because MPS reports high fragmentation by design (reserved >> allocated). This is not a leak -- it is how the MPS allocator works.
 
 ---
 
@@ -56,7 +69,7 @@ Three changes: bounded buffer (`deque(maxlen=1)`), move to CPU (`.cpu()`), and r
 **Numbers:**
 
 ```
-Leaky peak: 9,482 MB  |  Fixed peak: 704 MB  |  Ratio: 13.47x
+Leaky peak: 11,612 MB  |  Fixed peak: 713 MB  |  Ratio: 16.29x
 ```
 
 **What to take away:** `tensor.detach()` does not move the tensor off the device. If you are storing activations for debugging or analysis, always call `.cpu()` and use a bounded buffer.
@@ -92,8 +105,8 @@ One line at the start of each step. `set_to_none=True` is preferred over the def
 **Numbers:**
 
 ```
-Leaky peak: 8,337 MB  |  Fixed peak: 706 MB  |  Ratio: 11.81x
-Fixed val accuracy: 54.8%  |  Leaky val accuracy: 11.6% (diverged)
+Leaky peak: 7,266 MB  |  Fixed peak: 706 MB  |  Ratio: 10.30x
+Fixed val accuracy: 51.0%  |  Leaky val accuracy: 10.7% (diverged)
 ```
 
 The leaky run not only wastes memory, it also diverges to chance accuracy because the accumulated gradients corrupt the update direction.
@@ -128,7 +141,7 @@ Call `.item()` to convert scalars to Python floats. Call `.cpu()` if you need th
 **Numbers:**
 
 ```
-Leaky peak: 1,862 MB  |  Fixed peak: 722 MB  |  Ratio: 2.58x
+Leaky peak: 1,904 MB  |  Fixed peak: 730 MB  |  Ratio: 2.61x
 ```
 
 **What to take away:** If you remember nothing else from this repo, remember this one. Every device tensor you keep alive costs memory proportional to its size times the number of batches.
@@ -166,15 +179,57 @@ Wrap the entire forward + loss computation in a single autocast scope. Do not ca
 **Numbers:**
 
 ```
-Leaky peak: 9,930 MB  |  Fixed peak: 893 MB  |  Ratio: 11.11x
+Leaky peak: 10,209 MB  |  Fixed peak: 887 MB  |  Ratio: 11.51x
 ```
 
 **What to take away:** When using mixed precision, make sure the autocast scope covers everything from forward through loss computation. Capturing intermediates outside the scope defeats the purpose.
 
 ---
 
+## Exploring results with Stormlog
+
+### Timeline PNGs
+
+Every run generates a `timeline.png` in its artifacts directory. Compare any leaky/fixed pair side-by-side to see the memory curve:
+
+```
+artifacts/leak_01_leaky/timeline.png  # Rising curve
+artifacts/leak_01_fixed/timeline.png  # Flat curve
+```
+
+### Phase tracking in the telemetry
+
+The exported `events.json` contains `phase_enter` and `phase_exit` events for each epoch and the validation pass. These appear in the Telemetry Summary table of `reports/comparison.md` (12 phase transitions per run: 5 epochs + 1 validation, enter + exit each).
+
+### Using the Stormlog TUI
+
+For interactive exploration, launch the TUI and load a run's telemetry:
+
+```bash
+stormlog
+```
+
+1. Navigate to the **Diagnostics** tab.
+2. Enter the path to a run's events file: `artifacts/leak_01_leaky/events.json`
+3. Load the session and explore the timeline, phase paths, and memory statistics.
+
+The TUI shows phase paths with `(likely)` markers for suspected leak periods, and lets you compare sessions visually.
+
+### Using gpumemprof analyze
+
+For a text report with optional visualizations:
+
+```bash
+gpumemprof analyze artifacts/leak_01_leaky/events.json --format txt
+gpumemprof analyze artifacts/leak_01_leaky/events.json --format txt --visualization --plot-dir ./plots
+```
+
+The `analyze` command produces sections for `critical_issues`, `high_impact_insights`, and `gap_analysis` -- Stormlog's built-in leak detection heuristics.
+
+---
+
 ## Summary
 
-All four leaks were clearly visible on MPS with Stormlog profiling. The smallest ratio was 2.58x (device tensor retention) and the largest was 13.47x (forward hooks). Every fixed run landed within 5 percentage points of the baseline accuracy, confirming the fixes do not degrade model quality.
+All four leaks were clearly visible on MPS with Stormlog profiling. The smallest ratio was 2.61x (device tensor retention) and the largest was 16.29x (forward hooks). Every fixed run landed within 8 percentage points of the baseline accuracy, confirming the fixes do not degrade model quality.
 
 The full comparison table is in [reports/comparison.md](reports/comparison.md).
