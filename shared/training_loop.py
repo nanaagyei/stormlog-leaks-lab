@@ -44,9 +44,10 @@ def _extract_metrics(events_path: str, val_accuracy: float, wall_clock: float):
     allocated_bytes = []
     timestamps = []
     for ev in events:
-        payload = ev.get("payload", {})
-        if "allocator_allocated_bytes" in payload:
-            allocated_bytes.append(payload["allocator_allocated_bytes"])
+        # stormlog v0.3+ uses flat top-level keys, not nested payload
+        alloc = ev.get("allocator_allocated_bytes")
+        if alloc is not None:
+            allocated_bytes.append(alloc)
             timestamps.append(ev.get("timestamp_ns", 0))
 
     if not allocated_bytes:
