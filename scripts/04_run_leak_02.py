@@ -1,0 +1,62 @@
+"""Run Leak 2: Missing zero_grad (leaky and fixed)."""
+
+import importlib
+import sys
+import os
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+
+import torch
+from shared.model import build_resnet
+from shared.data import get_loaders
+from shared.training_loop import train
+
+leaky = importlib.import_module("leaks.02_missing_zero_grad.leaky")
+fixed = importlib.import_module("leaks.02_missing_zero_grad.fixed")
+
+
+def main():
+    device = torch.device("mps")
+    train_loader, val_loader = get_loaders()
+
+    # Leaky run
+    print("Leak 2 (missing zero_grad): leaky run...")
+    model = build_resnet().to(device)
+    leaky_metrics = train(
+        model=model,
+        train_loader=train_loader,
+        val_loader=val_loader,
+        epochs=5,
+        device=device,
+        run_name="leak_02_leaky",
+        train_step_fn=leaky.leaky_train_step,
+        setup_fn=leaky.setup,
+        teardown_fn=leaky.teardown,
+    )
+    del model
+    torch.mps.empty_cache()
+
+    # Fixed run
+    print("\nLeak 2 (missing zero_grad): fixed run...")
+    model = build_resnet().to(device)
+    fixed_metrics = train(
+        model=model,
+        train_loader=train_loader,
+        val_loader=val_loader,
+        epochs=5,
+        device=device,
+        run_name="leak_02_fixed",
+        train_step_fn=fixed.fixed_train_step,
+        setup_fn=fixed.setup,
+        teardown_fn=fixed.teardown,
+    )
+
+    ratio = leaky_metrics["peak_allocated_mb"] / max(fixed_metrics["peak_allocated_mb"], 0.01)
+    print(f"\nLeak 2 results:")
+    print(f"  Leaky peak: {leaky_metrics['peak_allocated_mb']} MB")
+    print(f"  Fixed peak: {fixed_metrics['peak_allocated_mb']} MB")
+    print(f"  Ratio: {ratio:.2f}x")
+
+
+if __name__ == "__main__":
+    main()
