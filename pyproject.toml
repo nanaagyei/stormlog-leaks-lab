@@ -1,0 +1,16 @@
+[project]
+name = "stormlog-leaks-lab"
+version = "0.1.0"
+description = "A hands-on catalog of four PyTorch memory leak patterns on Apple Silicon, demonstrated and fixed."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+authors = [
+    { name = "Prince Agyei Tuffour" },
+]
+dependencies = [
+    "torch>=2.12.0",
+    "torchvision>=0.27.0",
+    "stormlog>=0.3.4",
+    "numpy>=2.4.5",
+]

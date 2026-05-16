@@ -1,0 +1,12 @@
+name: stormlog-leaks-lab-mps
+channels:
+  - pytorch
+  - defaults
+dependencies:
+  - python=3.11
+  - pip
+  - pip:
+    - torch==2.12.0
+    - torchvision==0.27.0
+    - stormlog==0.3.4
+    - numpy==2.4.5
