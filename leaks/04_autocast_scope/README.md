@@ -2,13 +2,13 @@
 
 ## The pattern
 
-`torch.autocast(device_type="mps", dtype=torch.float16)` wraps only the forward pass. Intermediate tensors captured outside the scope are in FP32, and copies of the FP16 intermediates from inside the scope are also retained.
+`torch.autocast(device_type="mps", dtype=torch.float16)` wraps only the forward pass. Intermediates are captured outside the scope in an unbounded list.
 
 ```python
 with torch.autocast(device_type="mps", dtype=torch.float16):
     outputs = model(images)
 
-# Outside autocast: FP32 intermediates captured
+# Outside autocast: loss computed in FP32, intermediates retained
 loss = criterion(outputs.float(), labels)
 _intermediates.append(outputs.detach())
 _intermediates.append(images.detach().clone())
@@ -16,7 +16,9 @@ _intermediates.append(images.detach().clone())
 
 ## Why it leaks
 
-When autocast is active, intermediate tensors may be stored in FP16. When you capture those tensors outside the autocast scope and also clone the original FP32 inputs, you end up with both precision copies alive in memory. The list of intermediates grows linearly across batches.
+The leak mechanism is the unbounded `_intermediates` list that grows linearly across batches, retaining model outputs and input clones in FP32. The narrow autocast scope is the realistic context — people scope it too tightly when debugging loss scaling issues, and once they're already juggling dtypes, capturing intermediates "for debugging" feels harmless. But it is the unbounded retention that exhausts memory, not the FP16/FP32 duplication itself.
+
+The `outputs.float()` cast creates a temporary FP32 copy for the loss computation. This is wasteful but not the source of the leak — the cast is per-step and gets freed after `backward()`.
 
 ## The fix
 
@@ -24,11 +26,11 @@ When autocast is active, intermediate tensors may be stored in FP16. When you ca
 with torch.autocast(device_type="mps", dtype=torch.float16):
     outputs = model(images)
     loss = criterion(outputs, labels)
-# No intermediate capture outside the scope
+# No intermediate capture
 loss.backward()
 ```
 
-Wrap the entire forward + loss computation in a single autocast scope. Do not store intermediate tensors outside the scope.
+Two changes: widen the autocast scope to cover forward + loss (eliminating the manual `.float()` cast), and stop capturing intermediates. The first is good practice for mixed precision. The second is what actually stops the memory growth.
 
 ## Autocast on MPS
 

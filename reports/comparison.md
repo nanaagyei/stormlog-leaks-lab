@@ -42,30 +42,48 @@ Generated from artifacts in `artifacts/`.
 ## Alert Summary
 
 - **baseline**: 333 alert(s)
+  - Large allocation detected: 170.54 MB (170.5 MB)
+  - High fragmentation: 86.7% (170.5 MB)
   - High fragmentation: 86.7% (170.8 MB)
   - ... and 330 more
 - **leak_01_leaky**: 116 alert(s)
+  - Large allocation detected: 206.80 MB (206.8 MB)
+  - High fragmentation: 83.9% (206.8 MB)
   - High fragmentation: 84.5% (198.8 MB)
   - ... and 113 more
 - **leak_01_fixed**: 397 alert(s)
+  - Large allocation detected: 170.80 MB (170.8 MB)
+  - High fragmentation: 86.8% (170.8 MB)
   - Large allocation detected: 525.17 MB (696.0 MB)
   - ... and 394 more
 - **leak_02_leaky**: 109 alert(s)
+  - Large allocation detected: 170.90 MB (170.9 MB)
+  - High fragmentation: 86.7% (170.9 MB)
   - High fragmentation: 86.6% (172.0 MB)
   - ... and 106 more
 - **leak_02_fixed**: 178 alert(s)
+  - Large allocation detected: 170.82 MB (170.8 MB)
+  - High fragmentation: 86.8% (170.8 MB)
   - High fragmentation: 86.8% (170.8 MB)
   - ... and 175 more
 - **leak_03_leaky**: 163 alert(s)
+  - Large allocation detected: 178.83 MB (178.8 MB)
+  - High fragmentation: 86.1% (178.8 MB)
   - High fragmentation: 82.7% (221.8 MB)
   - ... and 160 more
 - **leak_03_fixed**: 177 alert(s)
+  - Large allocation detected: 170.82 MB (170.8 MB)
+  - High fragmentation: 86.8% (170.8 MB)
   - High fragmentation: 86.8% (170.8 MB)
   - ... and 174 more
 - **leak_04_leaky**: 81 alert(s)
+  - Large allocation detected: 171.29 MB (171.3 MB)
+  - High fragmentation: 86.7% (171.3 MB)
   - High fragmentation: 82.9% (220.1 MB)
   - ... and 78 more
 - **leak_04_fixed**: 198 alert(s)
+  - Large allocation detected: 161.45 MB (161.5 MB)
+  - High fragmentation: 87.4% (161.5 MB)
   - High fragmentation: 87.4% (161.5 MB)
   - ... and 195 more
 

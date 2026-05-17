@@ -4,9 +4,14 @@ Numbers from the most recent run on Mac mini M4 (16 GB).
 
 | Variant | Peak (MB) | Slope (MB/s) | Val Acc | Wall (s) |
 |---------|-----------|-------------|---------|----------|
-| Leaky | 8,337 | 74.69 | 0.1157 | 104.6 |
-| Fixed | 706 | -0.06 | 0.5483 | 84.0 |
+| Leaky | 7,266 | 67.89 | 0.1068 | 104.4 |
+| Fixed | 706 | -0.07 | 0.5103 | 87.0 |
 
-**Ratio: 11.81x**
+**Ratio: 10.30x**
 
-The leaky run also diverged to near-chance accuracy (11.6%), confirming that the accumulated gradients corrupted the optimizer state. The fixed run trained normally.
+Two separate findings from the same root cause:
+
+1. **Memory leak** (measured by Stormlog): 10.30x peak ratio. Accumulated gradients cause growing auxiliary tensor allocations.
+2. **Accuracy collapse** (measured by validation): leaky accuracy drops to 10.7% (chance). Gradient accumulation corrupts the optimizer's update direction.
+
+The fixed run trained normally.

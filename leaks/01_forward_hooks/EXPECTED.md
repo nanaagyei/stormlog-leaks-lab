@@ -4,9 +4,9 @@ Numbers from the most recent run on Mac mini M4 (16 GB).
 
 | Variant | Peak (MB) | Slope (MB/s) | Val Acc | Wall (s) |
 |---------|-----------|-------------|---------|----------|
-| Leaky | 9,482 | 111.85 | 0.5105 | 84.1 |
-| Fixed | 704 | 0.60 | 0.4871 | 84.3 |
+| Leaky | 11,612 | 68.19 | 0.5502 | 150.8 |
+| Fixed | 713 | -0.39 | 0.4480 | 151.6 |
 
-**Ratio: 13.47x**
+**Ratio: 16.29x**
 
-The leaky run allocated 9.5 GB of MPS memory, nearly exhausting the 16 GB unified memory on the M4. The fixed run stayed under 1 GB, close to the baseline (687 MB).
+The leaky run allocated 11.6 GB of MPS memory. The fixed run stayed under 1 GB, close to the baseline (704 MB).

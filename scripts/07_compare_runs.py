@@ -159,8 +159,8 @@ def main():
             lines.append(f"- **{run}**: {len(alerts)} alert(s)")
             for a in alerts[:3]:  # Show first 3
                 ctx = a.get('context', a.get('alert', 'unknown'))
-            mb = a.get('allocated_mb', '')
-            lines.append(f"  - {ctx}" + (f" ({mb} MB)" if mb else ""))
+                mb = a.get('allocated_mb', '')
+                lines.append(f"  - {ctx}" + (f" ({mb} MB)" if mb else ""))
             if len(alerts) > 3:
                 lines.append(f"  - ... and {len(alerts) - 3} more")
     if not any_alerts:
