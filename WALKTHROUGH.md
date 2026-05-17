@@ -109,9 +109,15 @@ Leaky peak: 7,266 MB  |  Fixed peak: 706 MB  |  Ratio: 10.30x
 Fixed val accuracy: 51.0%  |  Leaky val accuracy: 10.7% (diverged)
 ```
 
-The leaky run not only wastes memory, it also diverges to chance accuracy because the accumulated gradients corrupt the update direction.
+Two separate things happen here, and it is worth being precise about which is which:
 
-**What to take away:** Always call `optimizer.zero_grad(set_to_none=True)` at the start of each training step.
+1. **The memory leak**: Stormlog detects a 10.30x peak memory difference. This is because accumulated gradients cause `total_norm` to grow, which causes larger `_aux_tensors` allocations each step. The profiler sees steadily increasing device memory. This is what the ratio measures.
+
+2. **The accuracy collapse**: Without `zero_grad`, gradient accumulation corrupts the optimizer's update direction and training diverges to chance (10.7%). This is a separate finding -- a correctness bug, not a memory bug. The profiler does not "catch" the accuracy collapse; the validation evaluation does.
+
+Both are real consequences of the same root cause (missing `zero_grad`), but they are measured by different instruments.
+
+**What to take away:** Always call `optimizer.zero_grad(set_to_none=True)` at the start of each training step. The memory leak and the accuracy collapse are both symptoms of the same omission.
 
 ---
 
@@ -162,7 +168,9 @@ _intermediates.append(outputs.detach())
 _intermediates.append(images.detach().clone())
 ```
 
-The autocast scope wraps only the forward pass. Intermediates captured outside the scope are in FP32. The combination of FP16 copies inside the scope and FP32 copies outside both stay in memory.
+The autocast scope wraps only the forward pass. This is the realistic mistake -- people scope autocast too tightly when debugging loss scaling issues. But the actual leak mechanism is the unbounded `_intermediates` list: it retains model outputs and input clones in FP32 across every batch. The narrow scope is the *context* that makes this pattern feel natural (you're already juggling dtypes, so capturing intermediates "for debugging" feels harmless). The unbounded retention is the *mechanism* that exhausts memory.
+
+Note: `outputs.float()` casts the FP16 model output back to FP32 for the loss computation. This is a real thing people do when confused about autocast semantics, and it creates a brief FP32 copy. But the per-step cast is not what causes the leak -- the growing `_intermediates` list is.
 
 **The fix:**
 
@@ -174,7 +182,7 @@ with torch.autocast(device_type="mps", dtype=torch.float16):
 loss.backward()
 ```
 
-Wrap the entire forward + loss computation in a single autocast scope. Do not capture intermediates outside the scope.
+Two changes: widen the autocast scope to cover forward + loss (eliminating the manual `.float()` cast), and stop capturing intermediates. The first is good practice for mixed precision. The second is what actually stops the memory growth.
 
 **Numbers:**
 
@@ -182,7 +190,7 @@ Wrap the entire forward + loss computation in a single autocast scope. Do not ca
 Leaky peak: 10,209 MB  |  Fixed peak: 887 MB  |  Ratio: 11.51x
 ```
 
-**What to take away:** When using mixed precision, make sure the autocast scope covers everything from forward through loss computation. Capturing intermediates outside the scope defeats the purpose.
+**What to take away:** Unbounded intermediate capture is a leak regardless of precision. The narrow autocast scope makes the pattern more confusing (and the tensors larger in FP32), but it is the retention that kills you.
 
 ---
 
@@ -232,4 +240,4 @@ The `analyze` command produces sections for `critical_issues`, `high_impact_insi
 
 All four leaks were clearly visible on MPS with Stormlog profiling. The smallest ratio was 2.61x (device tensor retention) and the largest was 16.29x (forward hooks). Every fixed run landed within 8 percentage points of the baseline accuracy, confirming the fixes do not degrade model quality.
 
-The full comparison table is in [reports/comparison.md](reports/comparison.md).
+The full comparison table is in [reports/comparison.md](reports/comparison.md) (committed, regenerable via `python scripts/07_compare_runs.py`).

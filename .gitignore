@@ -16,7 +16,6 @@ env/
 data/
 artifacts/
 logs/
-reports/
 
 # OS
 .DS_Store

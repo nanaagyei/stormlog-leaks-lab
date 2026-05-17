@@ -1,13 +1,15 @@
 """Leak 4: Autocast scope too narrow -- leaky version.
 
-When torch.autocast wraps only the forward pass but not the loss
-computation and backward pass, intermediate tensors may be created
-in FP32 outside the autocast scope. The FP16 copies from inside
-the scope and the FP32 copies from outside both remain in memory.
-
-Additionally, we capture intermediate activations outside the scope
-to amplify the memory difference.
+When torch.autocast wraps only the forward pass, intermediates
+captured outside the scope are stored in FP32. The leak here is
+the unbounded _intermediates list that retains both model outputs
+and input clones across every batch. The narrow autocast scope is
+the realistic mistake (people scope it too tightly when debugging
+loss scaling issues), and the unbounded retention is the mechanism
+that actually exhausts memory.
 """
+
+import torch
 
 _intermediates = []
 
@@ -37,6 +39,3 @@ def setup(model, optimizer):
 
 def teardown():
     _intermediates.clear()
-
-
-import torch

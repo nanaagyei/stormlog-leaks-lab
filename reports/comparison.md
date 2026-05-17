@@ -1,0 +1,94 @@
+# Stormlog Leaks Lab -- Comparison Report
+
+Generated from artifacts in `artifacts/`.
+
+## All Runs
+
+| Run | Peak (MB) | Slope (MB/s) | Val Acc | Wall (s) | Alerts |
+|-----|-----------|-------------|---------|----------|--------|
+| baseline | 703.9 | 0.0621 | 0.4684 | 164.4 | 333 |
+| leak_01_leaky | 11612.0 | 68.1867 | 0.5502 | 150.8 | 116 |
+| leak_01_fixed | 712.6 | -0.3888 | 0.4480 | 151.6 | 397 |
+| leak_02_leaky | 7265.9 | 67.8930 | 0.1068 | 104.4 | 109 |
+| leak_02_fixed | 705.6 | -0.0737 | 0.5103 | 87.0 | 178 |
+| leak_03_leaky | 1903.9 | 19.9527 | 0.5209 | 85.2 | 163 |
+| leak_03_fixed | 730.1 | -0.3109 | 0.5270 | 85.2 | 177 |
+| leak_04_leaky | 10208.8 | 111.7265 | 0.5306 | 90.0 | 81 |
+| leak_04_fixed | 887.1 | -0.5513 | 0.5294 | 87.8 | 198 |
+
+## Leak-by-Leak Comparison
+
+| Leak | Leaky Peak (MB) | Fixed Peak (MB) | Ratio | Fixed Acc | Baseline Acc |
+|------|----------------|----------------|-------|-----------|-------------|
+| Forward Hook Activations | 11612.0 | 712.6 | 16.29x | 0.4480 | 0.4684 |
+| Missing zero_grad | 7265.9 | 705.6 | 10.30x | 0.5103 | 0.4684 |
+| Device Tensor Retention | 1903.9 | 730.1 | 2.61x | 0.5270 | 0.4684 |
+| Autocast Scope | 10208.8 | 887.1 | 11.51x | 0.5294 | 0.4684 |
+
+## Telemetry Summary
+
+| Run | Events | Samples | Phase Transitions |
+|-----|--------|---------|-------------------|
+| baseline | 917 | 326 | 12 |
+| leak_01_leaky | 951 | 299 | 12 |
+| leak_01_fixed | 1007 | 300 | 12 |
+| leak_02_leaky | 651 | 207 | 12 |
+| leak_02_fixed | 446 | 172 | 12 |
+| leak_03_leaky | 553 | 169 | 12 |
+| leak_03_fixed | 447 | 169 | 12 |
+| leak_04_leaky | 491 | 178 | 12 |
+| leak_04_fixed | 484 | 174 | 12 |
+
+## Alert Summary
+
+- **baseline**: 333 alert(s)
+  - High fragmentation: 86.7% (170.8 MB)
+  - ... and 330 more
+- **leak_01_leaky**: 116 alert(s)
+  - High fragmentation: 84.5% (198.8 MB)
+  - ... and 113 more
+- **leak_01_fixed**: 397 alert(s)
+  - Large allocation detected: 525.17 MB (696.0 MB)
+  - ... and 394 more
+- **leak_02_leaky**: 109 alert(s)
+  - High fragmentation: 86.6% (172.0 MB)
+  - ... and 106 more
+- **leak_02_fixed**: 178 alert(s)
+  - High fragmentation: 86.8% (170.8 MB)
+  - ... and 175 more
+- **leak_03_leaky**: 163 alert(s)
+  - High fragmentation: 82.7% (221.8 MB)
+  - ... and 160 more
+- **leak_03_fixed**: 177 alert(s)
+  - High fragmentation: 86.8% (170.8 MB)
+  - ... and 174 more
+- **leak_04_leaky**: 81 alert(s)
+  - High fragmentation: 82.9% (220.1 MB)
+  - ... and 78 more
+- **leak_04_fixed**: 198 alert(s)
+  - High fragmentation: 87.4% (161.5 MB)
+  - ... and 195 more
+
+## Acceptance Criteria
+
+- **Forward Hook Activations**: ratio=16.29x [PASS], fixed acc diff=0.0204 [PASS]
+- **Missing zero_grad**: ratio=10.30x [PASS], fixed acc diff=0.0419 [PASS]
+- **Device Tensor Retention**: ratio=2.61x [PASS], fixed acc diff=0.0586 [PASS]
+- **Autocast Scope**: ratio=11.51x [PASS], fixed acc diff=0.0610 [PASS]
+
+**All acceptance criteria met.**
+
+## Exploring Results with Stormlog
+
+Load any run's telemetry in the Stormlog TUI for interactive exploration:
+
+```bash
+stormlog
+# Navigate to Diagnostics tab > enter: artifacts/leak_01_leaky/events.json
+```
+
+Or use the CLI for a text report:
+
+```bash
+gpumemprof analyze artifacts/leak_01_leaky/events.json --format txt --visualization --plot-dir ./plots
+```
