@@ -40,6 +40,12 @@ LEAK_PAIRS = [
 def load_metrics(run_name):
     path = os.path.join(ARTIFACTS_DIR, run_name, "metrics.json")
     if not os.path.exists(path):
+        # Check if there's an OOM directory with dump files (run crashed)
+        oom_dir = os.path.join(ARTIFACTS_DIR, run_name, "oom")
+        if os.path.exists(oom_dir) and any(
+            entry for entry in os.listdir(oom_dir) if entry.startswith("oom_dump")
+        ):
+            return {"_oom": True}
         return None
     with open(path) as f:
         return json.load(f)
@@ -110,14 +116,17 @@ def main():
     for run in RUNS:
         if run in metrics:
             m = metrics[run]
-            alert_count = m.get("alert_count", len(load_alerts(run)))
-            lines.append(
-                f"| {run} | {m['peak_allocated_mb']:.1f} | "
-                f"{m['allocated_slope_mb_per_s']:.4f} | "
-                f"{m['final_val_accuracy']:.4f} | "
-                f"{m['wall_clock_seconds']:.1f} | "
-                f"{alert_count} |"
-            )
+            if m.get("_oom"):
+                lines.append(f"| {run} | OOM | OOM | OOM | OOM | OOM |")
+            else:
+                alert_count = m.get("alert_count", len(load_alerts(run)))
+                lines.append(
+                    f"| {run} | {m['peak_allocated_mb']:.1f} | "
+                    f"{m['allocated_slope_mb_per_s']:.4f} | "
+                    f"{m['final_val_accuracy']:.4f} | "
+                    f"{m['wall_clock_seconds']:.1f} | "
+                    f"{alert_count} |"
+                )
     lines.append("")
 
     # Leak-by-leak comparison
@@ -133,14 +142,27 @@ def main():
         if leaky_key in metrics and fixed_key in metrics:
             lm = metrics[leaky_key]
             fm = metrics[fixed_key]
-            ratio = lm["peak_allocated_mb"] / max(fm["peak_allocated_mb"], 0.01)
-            lines.append(
-                f"| {name} | {lm['peak_allocated_mb']:.1f} | "
-                f"{fm['peak_allocated_mb']:.1f} | "
-                f"{ratio:.2f}x | "
-                f"{fm['final_val_accuracy']:.4f} | "
-                f"{baseline_acc:.4f} |"
-            )
+            if lm.get("_oom"):
+                fm_peak = f"{fm['peak_allocated_mb']:.1f}" if not fm.get("_oom") else "OOM"
+                fm_acc = f"{fm['final_val_accuracy']:.4f}" if not fm.get("_oom") else "OOM"
+                lines.append(
+                    f"| {name} | OOM | {fm_peak} | OOM | "
+                    f"{fm_acc} | {baseline_acc:.4f} |"
+                )
+            elif fm.get("_oom"):
+                lines.append(
+                    f"| {name} | {lm['peak_allocated_mb']:.1f} | OOM | OOM | "
+                    f"OOM | {baseline_acc:.4f} |"
+                )
+            else:
+                ratio = lm["peak_allocated_mb"] / max(fm["peak_allocated_mb"], 0.01)
+                lines.append(
+                    f"| {name} | {lm['peak_allocated_mb']:.1f} | "
+                    f"{fm['peak_allocated_mb']:.1f} | "
+                    f"{ratio:.2f}x | "
+                    f"{fm['final_val_accuracy']:.4f} | "
+                    f"{baseline_acc:.4f} |"
+                )
     lines.append("")
 
     # Telemetry depth summary
@@ -184,17 +206,33 @@ def main():
         if leaky_key in metrics and fixed_key in metrics:
             lm = metrics[leaky_key]
             fm = metrics[fixed_key]
-            ratio = lm["peak_allocated_mb"] / max(fm["peak_allocated_mb"], 0.01)
-            ratio_pass = ratio >= 1.5
-            acc_diff = abs(fm["final_val_accuracy"] - baseline_acc)
-            acc_pass = acc_diff <= 0.08  # 8 pct points; generous for 10k-sample runs
-
-            status_ratio = "PASS" if ratio_pass else "FAIL"
-            status_acc = "PASS" if acc_pass else "FAIL"
-            lines.append(f"- **{name}**: ratio={ratio:.2f}x [{status_ratio}], "
-                        f"fixed acc diff={acc_diff:.4f} [{status_acc}]")
-            if not ratio_pass or not acc_pass:
+            if lm.get("_oom"):
+                # OOM is the most extreme form of "leak detected"
+                if fm.get("_oom"):
+                    lines.append(f"- **{name}**: leaky=OOM, fixed=OOM [REVIEW]")
+                else:
+                    acc_diff = abs(fm["final_val_accuracy"] - baseline_acc)
+                    acc_pass = acc_diff <= 0.08
+                    status_acc = "PASS" if acc_pass else "FAIL"
+                    lines.append(f"- **{name}**: leaky=OOM [PASS], "
+                                f"fixed acc diff={acc_diff:.4f} [{status_acc}]")
+                    if not acc_pass:
+                        all_pass = False
+            elif fm.get("_oom"):
+                lines.append(f"- **{name}**: fixed=OOM [FAIL]")
                 all_pass = False
+            else:
+                ratio = lm["peak_allocated_mb"] / max(fm["peak_allocated_mb"], 0.01)
+                ratio_pass = ratio >= 1.5
+                acc_diff = abs(fm["final_val_accuracy"] - baseline_acc)
+                acc_pass = acc_diff <= 0.08  # 8 pct points; generous for 10k-sample runs
+
+                status_ratio = "PASS" if ratio_pass else "FAIL"
+                status_acc = "PASS" if acc_pass else "FAIL"
+                lines.append(f"- **{name}**: ratio={ratio:.2f}x [{status_ratio}], "
+                            f"fixed acc diff={acc_diff:.4f} [{status_acc}]")
+                if not ratio_pass or not acc_pass:
+                    all_pass = False
 
     lines.append("")
     if all_pass:

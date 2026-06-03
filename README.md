@@ -106,10 +106,10 @@ See [reports/comparison.md](reports/comparison.md). Regenerate with `python scri
 | Missing zero_grad | 7,266 MB | 706 MB | 10.30x |
 | Device Tensor Retention | 1,904 MB | 730 MB | 2.61x |
 | Autocast Scope | 10,209 MB | 887 MB | 11.51x |
-| Optimizer State Duplication | — | — | — |
-| Gradient Accumulation Scaler | — | — | — |
-| Retained Validation Outputs | — | — | — |
-| Detached Graph Fragments | — | — | — |
+| Optimizer State Duplication | 3,095 MB | 704 MB | 4.40x |
+| Gradient Accumulation Scaler | 1,103 MB | 930 MB | 1.19x |
+| Retained Validation Outputs | OOM @ 20 GB | 704 MB | OOM |
+| Detached Graph Fragments | 1,975 MB | 720 MB | 2.74x |
 
 Baseline peak: 704 MB. Baseline val accuracy: 46.8%.
 
@@ -130,9 +130,12 @@ See [reports/cross_platform_comparison.md](reports/cross_platform_comparison.md)
 
 CUDA baseline peak: 662 MB. CUDA baseline val accuracy: 52.3%. CUDA runs are ~13x faster than MPS.
 
-### Key finding
+### Key findings
 
-All four original leaks are visible on both MPS and CUDA. Leak 7 (retained validation outputs) is the most severe -- it OOM'd a 24 GB NVIDIA A30, confirming the leak is real and catastrophic on any backend. Leak 6 (gradient accumulation scaler) has a CUDA ratio of 0.92x, meaning CUDA's caching allocator completely masks it.
+- **Leak 7 is catastrophic.** OOM'd both a 24 GB NVIDIA A30 (at 22.9 GB) and a 16 GB Mac mini M4 (at 20 GB). The most severe leak in the catalog.
+- **6 of 8 leaks are visible on both backends.** They are severe enough to overwhelm CUDA's caching allocator.
+- **Leak 6 (GradScaler) is effectively silent on both backends** at this training scale. CUDA ratio of 0.92x, MPS ratio of 1.19x. The leak mechanism is present but doesn't accumulate enough memory to be dramatic in a 5-epoch run.
+- **CUDA runs are ~13x faster** (12.3s vs 164.4s for baseline), which means leaks that are slow to manifest on MPS can OOM much faster on larger CUDA GPUs with bigger datasets.
 
 ## Stormlog instrumentation
 

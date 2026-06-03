@@ -32,15 +32,26 @@ SLOPE_THRESHOLD = 0.5  # MB/s -- slopes above this indicate a visible leak
 def load_metrics(base_dir, run_name):
     path = os.path.join(base_dir, run_name, "metrics.json")
     if not os.path.exists(path):
+        # Check if there's an OOM directory with dump files (run crashed)
+        oom_dir = os.path.join(base_dir, run_name, "oom")
+        if os.path.exists(oom_dir) and any(
+            entry for entry in os.listdir(oom_dir) if entry.startswith("oom_dump")
+        ):
+            return {"_oom": True, "peak_allocated_mb": None, "allocated_slope_mb_per_s": None}
         return None
     with open(path) as f:
         return json.load(f)
 
 
-def classify_visibility(mps_slope, cuda_slope):
-    """Classify leak visibility across platforms."""
-    mps_visible = abs(mps_slope) > SLOPE_THRESHOLD
-    cuda_visible = abs(cuda_slope) > SLOPE_THRESHOLD
+def classify_visibility(mps_slope, cuda_slope, mps_ratio=None, cuda_ratio=None):
+    """Classify leak visibility across platforms.
+
+    Uses slope as primary signal, but also checks ratio to catch cases
+    where CUDA's caching allocator masks the leak despite a positive slope
+    (e.g., ratio < 1.2x means the leak is effectively invisible).
+    """
+    mps_visible = abs(mps_slope) > SLOPE_THRESHOLD and (mps_ratio is None or mps_ratio >= 1.2)
+    cuda_visible = abs(cuda_slope) > SLOPE_THRESHOLD and (cuda_ratio is None or cuda_ratio >= 1.2)
     if mps_visible and cuda_visible:
         return "Visible on both"
     elif mps_visible:
@@ -103,11 +114,22 @@ def main():
         cuda_leaky = load_metrics(CUDA_DIR, f"{prefix}_leaky")
         cuda_fixed = load_metrics(CUDA_DIR, f"{prefix}_fixed")
 
+        # Check for OOM on either backend
+        mps_oom = mps_leaky and mps_leaky.get("_oom", False)
+        cuda_oom = cuda_leaky and cuda_leaky.get("_oom", False)
+
         # MPS metrics
-        if mps_leaky and mps_fixed:
+        mps_ratio_val = None
+        cuda_ratio_val = None
+        if mps_oom:
+            mps_peak = "OOM"
+            mps_ratio_str = "OOM"
+            mps_slope = "OOM"
+            mps_slope_val = float("inf")
+        elif mps_leaky and mps_fixed and not mps_leaky.get("_oom"):
             mps_peak = f"{mps_leaky['peak_allocated_mb']:.1f}"
-            mps_ratio = mps_leaky["peak_allocated_mb"] / max(mps_fixed["peak_allocated_mb"], 0.01)
-            mps_ratio_str = f"{mps_ratio:.2f}x"
+            mps_ratio_val = mps_leaky["peak_allocated_mb"] / max(mps_fixed["peak_allocated_mb"], 0.01)
+            mps_ratio_str = f"{mps_ratio_val:.2f}x"
             mps_slope = f"{mps_leaky['allocated_slope_mb_per_s']:.4f}"
             mps_slope_val = mps_leaky["allocated_slope_mb_per_s"]
         else:
@@ -115,10 +137,15 @@ def main():
             mps_slope_val = 0.0
 
         # CUDA metrics
-        if cuda_leaky and cuda_fixed:
+        if cuda_oom:
+            cuda_peak = "OOM"
+            cuda_ratio_str = "OOM"
+            cuda_slope = "OOM"
+            cuda_slope_val = float("inf")
+        elif cuda_leaky and cuda_fixed and not cuda_leaky.get("_oom"):
             cuda_peak = f"{cuda_leaky['peak_allocated_mb']:.1f}"
-            cuda_ratio = cuda_leaky["peak_allocated_mb"] / max(cuda_fixed["peak_allocated_mb"], 0.01)
-            cuda_ratio_str = f"{cuda_ratio:.2f}x"
+            cuda_ratio_val = cuda_leaky["peak_allocated_mb"] / max(cuda_fixed["peak_allocated_mb"], 0.01)
+            cuda_ratio_str = f"{cuda_ratio_val:.2f}x"
             cuda_slope = f"{cuda_leaky['allocated_slope_mb_per_s']:.4f}"
             cuda_slope_val = cuda_leaky["allocated_slope_mb_per_s"]
         else:
@@ -126,8 +153,16 @@ def main():
             cuda_slope_val = 0.0
 
         # Visibility classification
-        if mps_leaky and cuda_leaky:
-            visibility = classify_visibility(mps_slope_val, cuda_slope_val)
+        if mps_oom or cuda_oom:
+            if mps_oom and cuda_oom:
+                visibility = "OOM on both"
+            elif cuda_oom:
+                visibility = "OOM on CUDA (most severe leak)"
+            else:
+                visibility = "OOM on MPS"
+        elif mps_leaky and cuda_leaky:
+            visibility = classify_visibility(mps_slope_val, cuda_slope_val,
+                                             mps_ratio_val, cuda_ratio_val)
         elif mps_leaky:
             visibility = "MPS data only"
         elif cuda_leaky:
@@ -153,6 +188,9 @@ def main():
             "MPS-only (CUDA allocator masks it)": "**MPS-only**",
             "CUDA-only": "**CUDA-only**",
             "Silent on both": "**Silent**",
+            "OOM on CUDA (most severe leak)": "**OOM**",
+            "OOM on both": "**OOM**",
+            "OOM on MPS": "**OOM**",
         }.get(vis, vis)
         lines.append(f"- **{name}**: {icon} -- {vis}")
     lines.append("")
@@ -160,8 +198,16 @@ def main():
     # Key findings
     lines.append("## Key Findings\n")
     mps_only = [n for n, v in visibility_summary if "MPS-only" in v]
-    both = [n for n, v in visibility_summary if "both" in v.lower() and "silent" not in v.lower()]
+    both = [n for n, v in visibility_summary if v == "Visible on both"]
     silent = [n for n, v in visibility_summary if "Silent" in v]
+    oom = [n for n, v in visibility_summary if "OOM" in v]
+
+    if oom:
+        lines.append(f"**Catastrophic leaks ({len(oom)}):** {', '.join(oom)}")
+        lines.append("")
+        lines.append("These leaks caused an out-of-memory crash on at least one backend. "
+                     "They are the most severe patterns in the catalog -- they don't just "
+                     "waste memory, they kill the training process.\n")
 
     if mps_only:
         lines.append(f"**Leaks masked by CUDA's allocator ({len(mps_only)}):** "

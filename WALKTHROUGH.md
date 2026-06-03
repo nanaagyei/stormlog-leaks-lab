@@ -10,7 +10,7 @@ All experiments use the same base configuration:
 - Data: 10,000 CIFAR-10 training images, batch size 128
 - Optimizer: SGD (lr=0.01, momentum=0.9)
 - Epochs: 5
-- Profiler: Stormlog MemoryTracker on MPS, sampling every 0.5s
+- Profiler: Stormlog MemoryTracker on MPS and CUDA, sampling every 0.5s
 
 The reduced training set (10k vs 50k) keeps total wall clock under 15 minutes while still giving leaks enough steps to be clearly visible in the memory profile.
 
@@ -228,9 +228,10 @@ def fixed_train_step(model, images, labels, criterion, optimizer):
 
 Use a single optimizer for the entire training run. If you need to change hyperparameters, modify the existing optimizer's param groups rather than creating a new one.
 
-**CUDA numbers:**
+**Numbers:**
 
 ```
+MPS peak:  3,095 MB  |  MPS ratio:  4.40x
 CUDA peak: 2,072 MB  |  CUDA ratio: 3.04x
 ```
 
@@ -272,15 +273,16 @@ if micro_step % ACCUM_STEPS == 0:
 
 Step only at accumulation boundaries. Do not retain references to scaled losses.
 
-**CUDA numbers:**
+**Numbers:**
 
 ```
-CUDA peak: 422 MB  |  CUDA ratio: 0.92x
+MPS peak:  1,103 MB  |  MPS ratio:  1.19x
+CUDA peak:   422 MB  |  CUDA ratio: 0.92x
 ```
 
-The CUDA ratio is below 1.0x, meaning CUDA's caching allocator completely masks this leak. The allocator reuses previously freed blocks, so `memory_allocated` stays flat even though the application is retaining references it should not. This is the canonical example of a leak that MPS exposes and CUDA hides.
+Both ratios are low. The MPS ratio (1.19x) barely registers as a leak, and the CUDA ratio (0.92x) is below 1.0x -- CUDA's caching allocator completely masks it. On MPS without the GradScaler path (GradScaler isn't fully supported on Apple Silicon), the leak falls back to standard autocast and the retention mechanism is weaker. This is the least severe leak in the catalog at this training scale, though the slope (1.47 MB/s on MPS) confirms memory is growing.
 
-**What to take away:** GradScaler bugs are easy to introduce and hard to spot on CUDA. Profile on MPS to catch them.
+**What to take away:** GradScaler bugs are subtle. The leak mechanism is real, but at 5 epochs on 10k samples, it doesn't accumulate enough to produce a dramatic ratio. On longer training runs, it would be more visible.
 
 ---
 
@@ -317,13 +319,14 @@ with torch.no_grad():
 
 Use `torch.no_grad()` for any evaluation forward pass. Call `.item()` to extract scalar metrics.
 
-**CUDA numbers:**
+**Numbers:**
 
 ```
+MPS:  OOM at ~20 GB (on a 16 GB Mac mini M4 with overcommit)
 CUDA: OOM at 22.9 GB (on a 24 GB NVIDIA A30)
 ```
 
-This is the most severe leak in the catalog. It OOM'd a 24 GB GPU in under 2 minutes of training. The autograd graph retention makes each cached output far more expensive than its raw tensor size suggests.
+This is the most severe leak in the catalog. It OOM'd both backends -- a 24 GB NVIDIA GPU in under 2 minutes, and a 16 GB Mac mini despite MPS overcommit. The autograd graph retention makes each cached output far more expensive than its raw tensor size suggests.
 
 **What to take away:** `torch.no_grad()` is not optional for evaluation passes. Without it, every output retains the full computational graph, and memory grows catastrophically.
 
@@ -356,9 +359,10 @@ with torch.no_grad():
 
 Use `torch.no_grad()` and `.item()` for auxiliary metrics. Do not re-enable `requires_grad` on detached tensors.
 
-**CUDA numbers:**
+**Numbers:**
 
 ```
+MPS peak:  1,975 MB  |  MPS ratio:  2.74x
 CUDA peak: 1,118 MB  |  CUDA ratio: 1.64x
 ```
 
@@ -372,10 +376,10 @@ All eight leaks were run on both MPS (Mac mini M4, 16 GB) and CUDA (NVIDIA A30, 
 
 Key findings:
 
-1. **All four original leaks are visible on both backends.** They are severe enough to overwhelm CUDA's caching allocator.
-2. **Leak 6 (GradScaler) is masked by CUDA.** Ratio of 0.92x on CUDA -- the allocator hides it completely.
-3. **Leak 7 is the most severe leak.** It OOM'd a 24 GB A30 at 22.9 GB, confirming the autograd graph retention is catastrophic on any backend.
-4. **CUDA runs are ~13x faster** (12.3s vs 164.4s for baseline), which means leaks that are slow to manifest on MPS can OOM much faster on larger CUDA GPUs if the training dataset is larger.
+1. **6 of 8 leaks are visible on both backends.** They are severe enough to overwhelm CUDA's caching allocator.
+2. **Leak 7 is catastrophic.** It OOM'd both a 24 GB NVIDIA A30 (at 22.9 GB) and a 16 GB Mac mini M4 (at ~20 GB). The autograd graph retention makes this the most dangerous pattern in the catalog.
+3. **Leak 6 (GradScaler) is effectively silent on both backends** at this training scale. MPS ratio 1.19x, CUDA ratio 0.92x. The leak mechanism is present but doesn't accumulate enough memory in 5 epochs on 10k samples to produce a dramatic ratio.
+4. **CUDA runs are ~13x faster** (12.3s vs 164.4s for baseline), which means leaks that are slow to manifest on MPS can OOM much faster on larger CUDA GPUs with bigger datasets.
 
 The recommendation: profile on MPS first (Apple Silicon's direct allocator exposes leaks), then validate on CUDA to confirm they are real bugs and not MPS-specific artifacts.
 

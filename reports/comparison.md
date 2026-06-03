@@ -15,6 +15,14 @@ Generated from artifacts in `artifacts/`.
 | leak_03_fixed | 730.1 | -0.3109 | 0.5270 | 85.2 | 177 |
 | leak_04_leaky | 10208.8 | 111.7265 | 0.5306 | 90.0 | 81 |
 | leak_04_fixed | 887.1 | -0.5513 | 0.5294 | 87.8 | 198 |
+| leak_05_leaky | 3095.1 | 30.5146 | 0.3955 | 94.7 | 199 |
+| leak_05_fixed | 703.7 | 0.5115 | 0.5181 | 88.7 | 182 |
+| leak_06_leaky | 1103.1 | 1.4698 | 0.4556 | 93.4 | 210 |
+| leak_06_fixed | 930.0 | -0.5662 | 0.4366 | 93.5 | 212 |
+| leak_07_leaky | OOM | OOM | OOM | OOM | OOM |
+| leak_07_fixed | 703.7 | 0.1631 | 0.4802 | 110.0 | 225 |
+| leak_08_leaky | 1975.4 | 21.0478 | 0.5231 | 86.1 | 162 |
+| leak_08_fixed | 719.7 | -0.0351 | 0.4156 | 88.7 | 182 |
 
 ## Leak-by-Leak Comparison
 
@@ -24,6 +32,10 @@ Generated from artifacts in `artifacts/`.
 | Missing zero_grad | 7265.9 | 705.6 | 10.30x | 0.5103 | 0.4684 |
 | Device Tensor Retention | 1903.9 | 730.1 | 2.61x | 0.5270 | 0.4684 |
 | Autocast Scope | 10208.8 | 887.1 | 11.51x | 0.5294 | 0.4684 |
+| Optimizer State Duplication | 3095.1 | 703.7 | 4.40x | 0.5181 | 0.4684 |
+| Gradient Accumulation Scaler | 1103.1 | 930.0 | 1.19x | 0.4366 | 0.4684 |
+| Retained Validation Outputs | OOM | 703.7 | OOM | 0.4802 | 0.4684 |
+| Detached Graph Fragments | 1975.4 | 719.7 | 2.74x | 0.4156 | 0.4684 |
 
 ## Telemetry Summary
 
@@ -38,6 +50,13 @@ Generated from artifacts in `artifacts/`.
 | leak_03_fixed | 447 | 169 | 12 |
 | leak_04_leaky | 491 | 178 | 12 |
 | leak_04_fixed | 484 | 174 | 12 |
+| leak_05_leaky | 494 | 187 | 12 |
+| leak_05_fixed | 458 | 176 | 12 |
+| leak_06_leaky | 602 | 185 | 12 |
+| leak_06_fixed | 590 | 185 | 12 |
+| leak_07_fixed | 517 | 218 | 12 |
+| leak_08_leaky | 593 | 170 | 12 |
+| leak_08_fixed | 410 | 175 | 12 |
 
 ## Alert Summary
 
@@ -86,6 +105,41 @@ Generated from artifacts in `artifacts/`.
   - High fragmentation: 87.4% (161.5 MB)
   - High fragmentation: 87.4% (161.5 MB)
   - ... and 195 more
+- **leak_05_leaky**: 199 alert(s)
+  - Large allocation detected: 170.54 MB (170.5 MB)
+  - High fragmentation: 86.7% (170.5 MB)
+  - High fragmentation: 86.7% (170.8 MB)
+  - ... and 196 more
+- **leak_05_fixed**: 182 alert(s)
+  - Large allocation detected: 170.82 MB (170.8 MB)
+  - High fragmentation: 86.7% (170.8 MB)
+  - High fragmentation: 86.7% (170.8 MB)
+  - ... and 179 more
+- **leak_06_leaky**: 210 alert(s)
+  - Large allocation detected: 369.68 MB (369.7 MB)
+  - High fragmentation: 71.2% (369.7 MB)
+  - High fragmentation: 91.0% (115.1 MB)
+  - ... and 207 more
+- **leak_06_fixed**: 212 alert(s)
+  - High fragmentation: 92.9% (91.1 MB)
+  - Large allocation detected: 653.18 MB (744.3 MB)
+  - High fragmentation: 42.3% (744.3 MB)
+  - ... and 209 more
+- **leak_07_fixed**: 225 alert(s)
+  - Large allocation detected: 170.54 MB (170.5 MB)
+  - High fragmentation: 86.7% (170.5 MB)
+  - High fragmentation: 86.7% (170.5 MB)
+  - ... and 222 more
+- **leak_08_leaky**: 162 alert(s)
+  - Large allocation detected: 170.54 MB (170.5 MB)
+  - High fragmentation: 86.7% (170.5 MB)
+  - High fragmentation: 83.3% (213.8 MB)
+  - ... and 159 more
+- **leak_08_fixed**: 182 alert(s)
+  - Large allocation detected: 170.82 MB (170.8 MB)
+  - High fragmentation: 86.8% (170.8 MB)
+  - High fragmentation: 86.8% (170.8 MB)
+  - ... and 179 more
 
 ## Acceptance Criteria
 
@@ -93,8 +147,12 @@ Generated from artifacts in `artifacts/`.
 - **Missing zero_grad**: ratio=10.30x [PASS], fixed acc diff=0.0419 [PASS]
 - **Device Tensor Retention**: ratio=2.61x [PASS], fixed acc diff=0.0586 [PASS]
 - **Autocast Scope**: ratio=11.51x [PASS], fixed acc diff=0.0610 [PASS]
+- **Optimizer State Duplication**: ratio=4.40x [PASS], fixed acc diff=0.0497 [PASS]
+- **Gradient Accumulation Scaler**: ratio=1.19x [FAIL], fixed acc diff=0.0318 [PASS]
+- **Retained Validation Outputs**: leaky=OOM [PASS], fixed acc diff=0.0118 [PASS]
+- **Detached Graph Fragments**: ratio=2.74x [PASS], fixed acc diff=0.0528 [PASS]
 
-**All acceptance criteria met.**
+**Some acceptance criteria NOT met.** Review the failed items above.
 
 ## Exploring Results with Stormlog
 
