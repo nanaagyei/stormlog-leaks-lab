@@ -16,12 +16,23 @@ def main():
     import torch
     print(f"  PyTorch: {torch.__version__}")
 
-    # MPS
-    assert torch.backends.mps.is_available(), "MPS backend not available"
-    assert torch.backends.mps.is_built(), "MPS not built in this PyTorch"
-    t = torch.randn(2, 2, device="mps")
-    assert t.device.type == "mps"
-    print("  MPS: available and working")
+    # GPU backend
+    device_type = None
+    if torch.cuda.is_available():
+        device_type = "cuda"
+        gpu_name = torch.cuda.get_device_name(0)
+        print(f"  CUDA: available ({gpu_name})")
+    elif hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+        device_type = "mps"
+        print("  MPS: available and working")
+    else:
+        print("  WARNING: No GPU backend available, will use CPU")
+        device_type = "cpu"
+
+    device = device_type
+    t = torch.randn(2, 2, device=device)
+    assert t.device.type == device_type
+    print(f"  Device smoke test: tensor on {device_type} OK")
 
     # torchvision
     import torchvision
@@ -37,10 +48,10 @@ def main():
     print(f"  numpy: {numpy.__version__}")
 
     # Smoke test: MemoryTracker with phase tracking and alerts
-    tracker = stormlog.MemoryTracker(device="mps", sampling_interval=1.0, enable_alerts=True)
+    tracker = stormlog.MemoryTracker(device=device_type, sampling_interval=1.0, enable_alerts=True)
     tracker.start_tracking()
     with tracker.phase("smoke_test", metadata={"purpose": "env_verify"}):
-        _ = torch.randn(100, 100, device="mps")
+        _ = torch.randn(100, 100, device=device)
     tracker.stop_tracking()
     events = tracker.get_events()
     print(f"  MemoryTracker smoke test: {len(events)} events, phase tracking works")

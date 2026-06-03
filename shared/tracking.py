@@ -42,12 +42,14 @@ class AlertRecorder:
         return f"{len(self.alerts)} alert(s) triggered during {self.run_name}."
 
 
-def make_tracker(run_name: str):
-    """Return (tracker, alert_recorder) configured for MPS profiling.
+def make_tracker(run_name: str, device: str = "mps"):
+    """Return (tracker, alert_recorder) configured for GPU profiling.
 
     Args:
         run_name: identifies the run (e.g. 'baseline', 'leak_01_leaky').
                   Used for OOM dump directory naming and alert logging.
+        device: device type string ('mps' or 'cuda'). Defaults to 'mps'
+                for backward compatibility.
 
     Returns:
         Tuple of (MemoryTracker, AlertRecorder).
@@ -56,7 +58,7 @@ def make_tracker(run_name: str):
     os.makedirs(oom_dir, exist_ok=True)
 
     tracker = stormlog.MemoryTracker(
-        device="mps",
+        device=device,
         sampling_interval=0.5,
         enable_alerts=True,
         enable_oom_flight_recorder=True,

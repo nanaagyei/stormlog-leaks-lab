@@ -1,25 +1,29 @@
 # Future Work
 
-This repo covers four memory leak patterns on Apple Silicon (MPS). Here is what comes next.
+This repo covers eight memory leak patterns on Apple Silicon (MPS) and NVIDIA CUDA. Here is what comes next.
 
-## CUDA comparison
+## ~~CUDA comparison~~ DONE
 
-Run the same four leaks on an NVIDIA GPU and compare peak memory, slopes, and whether the leaks are even visible through CUDA's caching allocator. This is the key claim behind the LinkedIn post: a leak that is loud on MPS may be silent on CUDA. The comparison would make that claim concrete.
+All eight leak patterns have been run on an NVIDIA A30 (24 GB, Ampere) via JarvisLabs spot instances ($0.29/hr). Results are in `artifacts/cuda/` and the cross-platform comparison is in `reports/cross_platform_comparison.md`.
 
-Candidate hardware: any Ampere or Hopper GPU (A100, H100, or a rented T4/A10G on Colab or jarvislabs).
+Key finding: all four original leaks are visible on both MPS and CUDA. Leak 7 (retained validation outputs) OOM'd the A30 at 22.9 GB — confirming the leak is real and severe on CUDA too.
 
-## Cloud GPU execution
+## ~~Cloud GPU execution~~ DONE
 
-Add a Colab notebook or a jarvislabs launch script so readers can reproduce the CUDA side without owning a GPU. The MPS side requires a Mac, but the CUDA comparison should be accessible to anyone.
+The repo includes `run_cuda.sh` for one-command execution on JarvisLabs. Total cost was $0.20 for all 17 runs. The `requirements-cuda.txt` and `scripts/run_cuda_all.py` handle everything.
 
-## More leak patterns
+## ~~More leak patterns~~ DONE (4 new patterns)
 
-Candidates for a second batch of leaks:
+Four new leak patterns added:
 
-- **DataLoader workers holding device refs.** `num_workers > 0` with tensors moved to device inside the dataset `__getitem__`. Each worker forks a copy of the device tensor.
-- **Retained validation outputs.** Storing the entire validation set's predictions on device for computing metrics at the end of the epoch.
-- **Model checkpoint without `state_dict`.** Calling `torch.save(model, path)` instead of `torch.save(model.state_dict(), path)`, which serializes the entire model graph including cached activations.
-- **Gradient accumulation with wrong scaler step.** In mixed precision with gradient accumulation, calling `scaler.step()` on every micro-batch instead of every accumulation boundary.
+- **Leak 5: Optimizer state duplication.** Creating throwaway Adam optimizers without cleanup. Each holds ~88 MB of moment buffers. CUDA ratio: 3.04x.
+- **Leak 6: Gradient accumulation with wrong scaler step.** Calling `scaler.step()` every micro-batch instead of every accumulation boundary. CUDA ratio: 0.92x (masked by CUDA allocator).
+- **Leak 7: Retained validation outputs.** Extra forward pass without `no_grad()`, autograd graph retained. OOM'd the 24 GB A30 — the most severe leak in the catalog.
+- **Leak 8: Detached graph fragments.** Orphan `.detach().requires_grad_(True)` leaf nodes. CUDA ratio: 1.64x.
+
+Original candidates not implemented (still future work):
+- **DataLoader workers holding device refs.** Requires `num_workers > 0` fork semantics.
+- **Model checkpoint without `state_dict`.** More about disk waste than GPU memory.
 
 ## Distributed training
 

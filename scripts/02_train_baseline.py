@@ -5,14 +5,14 @@ import os
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-import torch
 from shared.model import build_resnet
 from shared.data import get_loaders
 from shared.training_loop import train
+from shared.device import get_device
 
 
 def main():
-    device = torch.device("mps")
+    device = get_device()
     model = build_resnet().to(device)
     train_loader, val_loader = get_loaders()
 

@@ -26,3 +26,6 @@ Thumbs.db
 .vscode/
 *.swp
 *.swo
+
+# Personal notes (not for commit)
+PROCESS.md

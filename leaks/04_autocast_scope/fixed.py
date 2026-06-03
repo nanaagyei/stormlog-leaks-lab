@@ -12,7 +12,8 @@ def fixed_train_step(model, images, labels, criterion, optimizer):
     optimizer.zero_grad(set_to_none=True)
 
     # Fix: single autocast scope covers forward + loss + backward
-    with torch.autocast(device_type="mps", dtype=torch.float16):
+    device_type = images.device.type
+    with torch.autocast(device_type=device_type, dtype=torch.float16):
         outputs = model(images)
         loss = criterion(outputs, labels)
 

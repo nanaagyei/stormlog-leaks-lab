@@ -200,7 +200,8 @@ def train(
     if setup_fn is not None:
         setup_fn(model, optimizer)
 
-    tracker, alert_recorder = make_tracker(run_name)
+    device_str = device.type if hasattr(device, "type") else str(device)
+    tracker, alert_recorder = make_tracker(run_name, device=device_str)
     artifacts_dir = os.path.join("artifacts", run_name)
     os.makedirs(artifacts_dir, exist_ok=True)
     events_json = os.path.join(artifacts_dir, "events.json")

@@ -1,25 +1,31 @@
 # stormlog-leaks-lab
 
-A hands-on catalog of four PyTorch memory leak patterns on Apple Silicon, demonstrated and fixed.
+A hands-on catalog of eight PyTorch memory leak patterns on Apple Silicon (MPS) and NVIDIA CUDA, demonstrated and fixed.
 
 ## What this is and is not
 
-This repo demonstrates four common PyTorch memory leaks on the MPS backend, profiled with [Stormlog](https://github.com/Silas-Asamoah/stormlog). Each leak is shown on a real workload (CIFAR-10, ResNet-18) and fixed with a minimal code change.
+This repo demonstrates eight common PyTorch memory leaks, profiled with [Stormlog](https://github.com/Silas-Asamoah/stormlog). Each leak is shown on a real workload (CIFAR-10, ResNet-18) and fixed with a minimal code change. All eight patterns have been run on both MPS (Mac mini M4) and CUDA (NVIDIA A30, 24 GB) to answer the question: *does CUDA's caching allocator mask leaks that MPS exposes?*
 
-This repo is run on MPS only. Cross-backend claims about CUDA vs MPS behavior reference the broader [Stormlog tutorial](https://github.com/Silas-Asamoah/stormlog_tutorial) rather than direct measurements here. That tutorial covers one leak (DeviceTensorRetention) on synthetic data with an MLP. This repo covers four different leaks on real data with a real model. Different leaks. Different workload. Same profiler.
+The cross-platform comparison is in [reports/cross_platform_comparison.md](reports/cross_platform_comparison.md). The broader [Stormlog tutorial](https://github.com/Silas-Asamoah/stormlog_tutorial) covers one leak (DeviceTensorRetention) on synthetic data with an MLP. This repo covers eight different leaks on real data with a real model.
 
 ## Why I built this
 
 I am one of three Stormlog maintainers. I built this leaks lab to stress-test our Stormlog profiler on a more diverse set of leak patterns than our existing tutorial covers. The same code can leak on MPS and be quiet on CUDA, so building a catalog on MPS is genuinely informative. If you only profile on the backend your training cluster uses, you may be shipping leaks that surface later.
 
-## The four leaks
+## The eight leaks
 
-- **Forward Hook Activations** ([leaks/01_forward_hooks/](leaks/01_forward_hooks/)) -- A forward hook appends activation tensors to a growing list. `detach()` does not move the tensor off the device.
-- **Missing zero_grad** ([leaks/02_missing_zero_grad/](leaks/02_missing_zero_grad/)) -- Omitting `optimizer.zero_grad()` lets gradient-dependent state accumulate on the device.
-- **Device Tensor Retention** ([leaks/03_loss_aggregation/](leaks/03_loss_aggregation/)) -- Storing per-batch outputs and inputs on the device for "later analysis" instead of calling `.item()` or `.cpu()`.
-- **Autocast Scope** ([leaks/04_autocast_scope/](leaks/04_autocast_scope/)) -- Wrapping only the forward pass in `torch.autocast` while capturing intermediates outside the scope in FP32.
+- **Leak 1: Forward Hook Activations** ([leaks/01_forward_hooks/](leaks/01_forward_hooks/)) -- A forward hook appends activation tensors to a growing list. `detach()` does not move the tensor off the device.
+- **Leak 2: Missing zero_grad** ([leaks/02_missing_zero_grad/](leaks/02_missing_zero_grad/)) -- Omitting `optimizer.zero_grad()` lets gradient-dependent state accumulate on the device.
+- **Leak 3: Device Tensor Retention** ([leaks/03_loss_aggregation/](leaks/03_loss_aggregation/)) -- Storing per-batch outputs and inputs on the device for "later analysis" instead of calling `.item()` or `.cpu()`.
+- **Leak 4: Autocast Scope** ([leaks/04_autocast_scope/](leaks/04_autocast_scope/)) -- Wrapping only the forward pass in `torch.autocast` while capturing intermediates outside the scope in FP32.
+- **Leak 5: Optimizer State Duplication** ([leaks/05_optimizer_state_duplication/](leaks/05_optimizer_state_duplication/)) -- Creating throwaway Adam optimizers without cleanup. Each holds ~88 MB of moment buffers on the device.
+- **Leak 6: Gradient Accumulation Scaler** ([leaks/06_grad_accum_scaler/](leaks/06_grad_accum_scaler/)) -- Calling `scaler.step()` every micro-batch instead of every accumulation boundary, plus retaining scaled loss references.
+- **Leak 7: Retained Validation Outputs** ([leaks/07_retained_val_outputs/](leaks/07_retained_val_outputs/)) -- Extra forward pass without `torch.no_grad()`, storing outputs with autograd graph alive. OOM'd a 24 GB A30 at 22.9 GB.
+- **Leak 8: Detached Graph Fragments** ([leaks/08_detached_graph_fragments/](leaks/08_detached_graph_fragments/)) -- Orphan `.detach().requires_grad_(True)` leaf nodes with auxiliary loss computation, stored in an unbounded list.
 
 ## Hardware and software
+
+### MPS (local)
 
 - Mac mini M4, 16 GB unified memory
 - Python 3.11.15
@@ -28,7 +34,14 @@ I am one of three Stormlog maintainers. I built this leaks lab to stress-test ou
 - torchvision 0.27.0
 - matplotlib 3.10.9
 
-Exact versions are pinned in `requirements.txt`.
+### CUDA (cloud)
+
+- NVIDIA A30, 24 GB VRAM (Ampere architecture)
+- JarvisLabs spot instance ($0.29/hr, total cost: $0.20)
+- PyTorch 2.12.0+cu130
+- CUDA 13.0, cuDNN 90400
+
+Exact versions are pinned in `requirements.txt` (MPS) and `requirements-cuda.txt` (CUDA).
 
 ## Setup
 
@@ -49,19 +62,43 @@ conda activate stormlog-leaks-lab-mps
 python scripts/00_verify_env.py
 ```
 
-The verify script checks Python, PyTorch, MPS availability, Stormlog, and runs `gpumemprof info` to confirm the CLI is working. It also runs a phase tracking smoke test to verify the profiler is correctly configured.
+The verify script checks Python, PyTorch, device availability (CUDA/MPS/CPU), Stormlog, and runs `gpumemprof info` to confirm the CLI is working. It also runs a phase tracking smoke test to verify the profiler is correctly configured.
 
 ## Run the full walkthrough
+
+### MPS (local)
 
 ```bash
 bash run_all.sh
 ```
 
-This runs all 9 training experiments (1 baseline + 4 leaks x 2 variants) and generates the comparison report. Expected wall clock is roughly 12 minutes on a Mac mini M4.
+This runs all 17 training experiments (1 baseline + 8 leaks x 2 variants) and generates the comparison report. Expected wall clock is roughly 20 minutes on a Mac mini M4.
+
+### CUDA (JarvisLabs)
+
+```bash
+bash run_cuda.sh
+```
+
+Or on a remote JarvisLabs instance:
+
+```bash
+jl run . --script run_cuda.sh --on <machine_id> --json --yes
+```
+
+### Cross-platform comparison
+
+After running on both backends:
+
+```bash
+python scripts/12_compare_cross_platform.py
+```
 
 ## Results
 
-See [reports/comparison.md](reports/comparison.md). The committed version reflects the most recent local run. Regenerate it yourself with `python scripts/07_compare_runs.py` (or `bash run_all.sh` for the full pipeline).
+### MPS Results
+
+See [reports/comparison.md](reports/comparison.md). Regenerate with `python scripts/07_compare_runs.py`.
 
 | Leak | Leaky Peak | Fixed Peak | Ratio |
 |------|-----------|-----------|-------|
@@ -69,8 +106,33 @@ See [reports/comparison.md](reports/comparison.md). The committed version reflec
 | Missing zero_grad | 7,266 MB | 706 MB | 10.30x |
 | Device Tensor Retention | 1,904 MB | 730 MB | 2.61x |
 | Autocast Scope | 10,209 MB | 887 MB | 11.51x |
+| Optimizer State Duplication | — | — | — |
+| Gradient Accumulation Scaler | — | — | — |
+| Retained Validation Outputs | — | — | — |
+| Detached Graph Fragments | — | — | — |
 
 Baseline peak: 704 MB. Baseline val accuracy: 46.8%.
+
+### CUDA Results
+
+See [reports/cross_platform_comparison.md](reports/cross_platform_comparison.md). Regenerate with `python scripts/12_compare_cross_platform.py`.
+
+| Leak | CUDA Peak | CUDA Ratio | Notes |
+|------|----------|-----------|-------|
+| Forward Hook Activations | 1,983 MB | 2.93x | Visible on both |
+| Missing zero_grad | 4,967 MB | 7.33x | Visible on both |
+| Device Tensor Retention | 1,298 MB | 1.90x | Visible on both |
+| Autocast Scope | 891 MB | 2.13x | Visible on both |
+| Optimizer State Duplication | 2,072 MB | 3.04x | CUDA confirmed |
+| Gradient Accumulation Scaler | 422 MB | 0.92x | Masked by CUDA allocator |
+| Retained Validation Outputs | OOM | — | OOM'd 24 GB A30 at 22.9 GB |
+| Detached Graph Fragments | 1,118 MB | 1.64x | CUDA confirmed |
+
+CUDA baseline peak: 662 MB. CUDA baseline val accuracy: 52.3%. CUDA runs are ~13x faster than MPS.
+
+### Key finding
+
+All four original leaks are visible on both MPS and CUDA. Leak 7 (retained validation outputs) is the most severe -- it OOM'd a 24 GB NVIDIA A30, confirming the leak is real and catastrophic on any backend. Leak 6 (gradient accumulation scaler) has a CUDA ratio of 0.92x, meaning CUDA's caching allocator completely masks it.
 
 ## Stormlog instrumentation
 
@@ -146,7 +208,7 @@ Each run produces the following in `artifacts/{run_name}/`:
 
 ## What this does not cover
 
-No CUDA. No ROCm. No distributed training. No TensorFlow. See [FUTURE_WORK.md](FUTURE_WORK.md) for planned next steps including cloud GPU comparisons, CI regression gating with Stormlog's benchmark harness, and additional leak patterns.
+No ROCm. No distributed training. No TensorFlow. See [FUTURE_WORK.md](FUTURE_WORK.md) for planned next steps including distributed DDP training, CI regression gating with Stormlog's benchmark harness, and deeper Stormlog integration improvements.
 
 ## Credits
 

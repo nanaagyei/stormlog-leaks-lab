@@ -38,7 +38,23 @@ echo "--- Step 6: Leak 4 (autocast scope) ---"
 $PYTHON scripts/06_run_leak_04.py
 
 echo ""
-echo "--- Step 7: Compare runs ---"
+echo "--- Step 7: Leak 5 (optimizer state duplication) ---"
+$PYTHON scripts/08_run_leak_05.py
+
+echo ""
+echo "--- Step 8: Leak 6 (grad accum scaler) ---"
+$PYTHON scripts/09_run_leak_06.py
+
+echo ""
+echo "--- Step 9: Leak 7 (retained val outputs) ---"
+$PYTHON scripts/10_run_leak_07.py
+
+echo ""
+echo "--- Step 10: Leak 8 (detached graph fragments) ---"
+$PYTHON scripts/11_run_leak_08.py
+
+echo ""
+echo "--- Step 11: Compare runs ---"
 $PYTHON scripts/07_compare_runs.py
 
 END=$(date +%s)

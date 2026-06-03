@@ -1,0 +1,5 @@
+# JarvisLabs pytorch template has torch + torchvision pre-installed.
+# Only install stormlog and its dependencies.
+stormlog[viz]==0.3.4
+numpy
+matplotlib

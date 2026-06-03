@@ -18,7 +18,8 @@ def leaky_train_step(model, images, labels, criterion, optimizer):
     optimizer.zero_grad(set_to_none=True)
 
     # Bug: autocast scope too narrow -- only wraps forward pass
-    with torch.autocast(device_type="mps", dtype=torch.float16):
+    device_type = images.device.type
+    with torch.autocast(device_type=device_type, dtype=torch.float16):
         outputs = model(images)
 
     # Outside autocast: loss computed in FP32, intermediates captured in FP32

@@ -19,6 +19,10 @@ RUNS = [
     "leak_02_leaky", "leak_02_fixed",
     "leak_03_leaky", "leak_03_fixed",
     "leak_04_leaky", "leak_04_fixed",
+    "leak_05_leaky", "leak_05_fixed",
+    "leak_06_leaky", "leak_06_fixed",
+    "leak_07_leaky", "leak_07_fixed",
+    "leak_08_leaky", "leak_08_fixed",
 ]
 
 LEAK_PAIRS = [
@@ -26,6 +30,10 @@ LEAK_PAIRS = [
     ("leak_02", "Missing zero_grad"),
     ("leak_03", "Device Tensor Retention"),
     ("leak_04", "Autocast Scope"),
+    ("leak_05", "Optimizer State Duplication"),
+    ("leak_06", "Gradient Accumulation Scaler"),
+    ("leak_07", "Retained Validation Outputs"),
+    ("leak_08", "Detached Graph Fragments"),
 ]
 
 

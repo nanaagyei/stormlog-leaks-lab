@@ -6,17 +6,17 @@ import os
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-import torch
 from shared.model import build_resnet
 from shared.data import get_loaders
 from shared.training_loop import train
+from shared.device import get_device, empty_cache
 
 leaky = importlib.import_module("leaks.03_loss_aggregation.leaky")
 fixed = importlib.import_module("leaks.03_loss_aggregation.fixed")
 
 
 def main():
-    device = torch.device("mps")
+    device = get_device()
     train_loader, val_loader = get_loaders()
 
     # Leaky run
@@ -34,7 +34,7 @@ def main():
         teardown_fn=leaky.teardown,
     )
     del model
-    torch.mps.empty_cache()
+    empty_cache(device)
 
     # Fixed run
     print("\nLeak 3 (loss aggregation): fixed run...")
